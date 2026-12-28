@@ -12,7 +12,8 @@
 ||| Prelude `div` and `mod`. In Idris2 0.8.0 `Data.Nat` exports `divNat` and
 ||| `modNat` opaquely (`export partial`), so `div` and `mod` on Nat do not
 ||| reduce outside that module; even `7 mod 3 = 1` does not check by `Refl`.
-||| `divN` and `modN` use the public, total `divNatNZ` and `modNatNZ`.
+||| `divN` and `modN` use the public, total `divNatNZ` and `modNatNZ`. Only
+||| `base` is needed: `contrib` has a division theorem, but is not always there.
 |||
 ||| @see https://github.com/hyperpolymath/absolute-zero/issues/27
 
@@ -20,7 +21,7 @@ module AbsoluteZero.ABI.Proofs.DivMod
 
 import Data.So
 import Data.Nat
-import Data.Nat.Division
+import Control.Relation
 
 %default total
 
@@ -64,11 +65,65 @@ quot n d = divNatNZ n (S d) ItIsSucc
 rem : Nat -> Nat -> Nat
 rem n d = modNatNZ n (S d) ItIsSucc
 
+||| `lte` decides the order, in the form the definitions of `div'` and `mod'`
+||| branch on.
+split : (a, b : Nat) -> Either (lte a b = True, LTE a b) (lte a b = False, LT b a)
+split Z _ = Left (Refl, LTEZero)
+split (S _) Z = Right (Refl, LTESucc LTEZero)
+split (S a) (S b) = case split a b of
+  Left (e, p) => Left (e, LTESucc p)
+  Right (e, p) => Right (e, LTESucc p)
+
+minusBelow : (n, d : Nat) -> LTE (minus n d) n
+minusBelow Z _ = LTEZero
+minusBelow (S n) Z = reflexive
+minusBelow (S n) (S d) = lteSuccRight (minusBelow n d)
+
+||| Fuel that covers `n` still covers `n` after one subtraction.
+fuelStep : (n, d, fuel : Nat) -> LTE n (S fuel) -> LTE (minus n (S d)) fuel
+fuelStep Z _ _ _ = LTEZero
+fuelStep (S n) d fuel (LTESucc p) = transitive (minusBelow n d) p
+
+remBound : (fuel, n, d : Nat) -> LTE n fuel -> LTE (mod' fuel n d) d
+remBound Z Z _ _ = LTEZero
+remBound (S fuel) n d p = case split n d of
+  Left (e, q) => rewrite e in q
+  Right (e, _) => rewrite e in remBound fuel (minus n (S d)) d (fuelStep n d fuel p)
+
+identFuel : (fuel, n, d : Nat) -> LTE n fuel -> n = div' fuel n d * S d + mod' fuel n d
+identFuel Z Z _ _ = Refl
+identFuel (S fuel) n d p = case split n d of
+  Left (e, _) => rewrite e in Refl
+  Right (e, q) => rewrite e in
+    trans (sym (plusMinusLte (S d) n q)) $
+    trans (plusCommutative _ _) $
+    trans (cong (S d +) (identFuel fuel (minus n (S d)) d (fuelStep n d fuel p))) $
+    plusAssociative (S d) _ _
+
 ident : (n, d : Nat) -> n = quot n d * S d + rem n d
-ident n d = trans (DivisionTheorem n (S d) ItIsSucc ItIsSucc) (plusCommutative _ _)
+ident n d = identFuel n n d reflexive
+
+remLT : (n, d : Nat) -> LT (rem n d) (S d)
+remLT n d = LTESucc (remBound n n d reflexive)
+
+tooBig : (d, x, y, r : Nat) -> LT r (S d) -> r = (S d + x) + y -> Void
+tooBig d x y r lt e = succNotLTEpred $
+  transitive lt (rewrite e in transitive (lteAddRight (S d)) (lteAddRight (S d + x)))
+
+||| Two decompositions with remainders below the divisor share the remainder.
+sameRem : (d, q1, q2, r1, r2 : Nat) -> LT r1 (S d) -> LT r2 (S d) ->
+  q1 * S d + r1 = q2 * S d + r2 -> r1 = r2
+sameRem _ Z Z _ _ _ _ e = e
+sameRem d Z (S q) r1 r2 lt _ e = void (tooBig d (q * S d) r2 r1 lt e)
+sameRem d (S q) Z r1 r2 _ lt e = void (tooBig d (q * S d) r1 r2 lt (sym e))
+sameRem d (S q1) (S q2) r1 r2 l1 l2 e = sameRem d q1 q2 r1 r2 l1 l2 $
+  plusLeftCancel (S d) _ _ $
+  trans (plusAssociative (S d) (q1 * S d) r1) $
+  trans e $
+  sym (plusAssociative (S d) (q2 * S d) r2)
 
 remUnique : (n, d, q, r : Nat) -> LT r (S d) -> n = q * S d + r -> rem n d = r
-remUnique n d q r lt prf = snd (DivisionTheoremUniqueness n (S d) ItIsSucc q r lt prf)
+remUnique n d q r lt prf = sameRem d (quot n d) q (rem n d) r (remLT n d) lt (trans (sym (ident n d)) prf)
 
 swapMid : (a, b, c, e : Nat) -> (a + b) + (c + e) = (a + c) + (b + e)
 swapMid a b c e =
@@ -119,7 +174,7 @@ alignedSizeCorrect :
   {auto 0 nonZero : So (align /= 0)} ->
   So (alignedSize size align `modN` align == 0)
 alignedSizeCorrect _ Z = void (absurd nonZero)
-alignedSizeCorrect size (S d) = aligned size d (rem size d) Refl (lteSuccLeft (boundModNatNZ size (S d) ItIsSucc))
+alignedSizeCorrect size (S d) = aligned size d (rem size d) Refl (lteSuccLeft (remLT size d))
 
 ||| Euclidean division identity: every Nat is q*d + r.
 export
@@ -147,5 +202,5 @@ addModDistrib :
   (a + b) `modN` d = ((a `modN` d) + (b `modN` d)) `modN` d
 addModDistrib _ _ Z = void (absurd nonZero)
 addModDistrib a b (S d) = remUnique (a + b) d ((quot a d + quot b d) + quot (rem a d + rem b d) d)
-  (rem (rem a d + rem b d) d) (boundModNatNZ (rem a d + rem b d) (S d) ItIsSucc) (addSplit a b d)
+  (rem (rem a d + rem b d) d) (remLT (rem a d + rem b d) d) (addSplit a b d)
 
