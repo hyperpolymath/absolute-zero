@@ -14,4 +14,4 @@ modules = AbsoluteZero.ABI.Types,
           AbsoluteZero.ABI.Foreign,
           AbsoluteZero.ABI.Proofs.DivMod
 
-depends = base, contrib
+depends = base
