@@ -74,7 +74,7 @@ dropped, and axiom dependence is tracked per row.
 | `src/abi/` + `absolute-zero-abi.ipkg` (Idris 2)
 | ACTIVE (CI `idris` job)
 | `argued` — engineering-path interface artefact; type-checks, proves nothing
-| ABI/FFI boundary only; carries `believe_me` escape hatches (T7 ruling) — not evidence for any theorem
+| ABI/FFI boundary only; no `believe_me` in `src/abi` (issue #27) — not evidence for any theorem
 
 | `archive/proofs/coq/` — 14 theories
 | ARCHIVED 2026-10-10 — not built, not gated

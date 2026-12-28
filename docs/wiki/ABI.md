@@ -14,7 +14,7 @@ Zig shim (`ffi/zig/`) implements.
 | `AbsoluteZero.ABI.Types` | Core types: `Platform`, `Result`, `Instruction`, `ProgramState`, opaque handles |
 | `AbsoluteZero.ABI.Layout` | Memory layout proofs: field offsets, sizes, alignments per platform |
 | `AbsoluteZero.ABI.Foreign` | `%foreign` declarations + safe wrappers |
-| `AbsoluteZero.ABI.Proofs.DivMod` | Trusted div/mod lemma surface (estate-wide) |
+| `AbsoluteZero.ABI.Proofs.DivMod` | Proved div/mod lemma surface (estate-wide) |
 
 ## Building
 
@@ -26,39 +26,37 @@ The package file at the repo root is `absolute-zero-abi.ipkg`.
 
 ## DivMod — the estate-wide div/mod lemma surface
 
-`src/abi/Proofs/DivMod.idr` consolidates the trusted base of
+`src/abi/Proofs/DivMod.idr` consolidates the
 number-theoretic lemmas used by ABI alignment proofs across the
-hyperpolymath estate. Each axiom is individually named so discharge
-can be incremental:
+hyperpolymath estate:
 
 ```idris
 alignedSizeCorrect :
   (size : Nat) -> (align : Nat) ->
   {auto 0 nonZero : So (align /= 0)} ->
-  So (alignedSize size align `mod` align == 0)
+  So (alignedSize size align `modN` align == 0)
 
 divModIdentity :
   (n : Nat) -> (d : Nat) ->
   {auto 0 nonZero : So (d /= 0)} ->
-  n = (n `div` d) * d + (n `mod` d)
+  n = (n `divN` d) * d + (n `modN` d)
 
 multModZero :
   (k : Nat) -> (d : Nat) ->
   {auto 0 nonZero : So (d /= 0)} ->
-  So ((k * d) `mod` d == 0)
+  So ((k * d) `modN` d == 0)
 
 addModDistrib :
   (a : Nat) -> (b : Nat) -> (d : Nat) ->
   {auto 0 nonZero : So (d /= 0)} ->
-  (a + b) `mod` d = ((a `mod` d) + (b `mod` d)) `mod` d
+  (a + b) `modN` d = ((a `modN` d) + (b `modN` d)) `modN` d
 ```
 
-All four currently route through `believe_me ()` — the Idris2 0.8.0
-canonical axiom idiom. Discharge path:
-* `divModIdentity` is provable from `Data.Nat.Division.DivisionTheorem` in idris2-contrib
-* `multModZero` follows by induction on `k`
-* `addModDistrib` is in `Data.Nat.Equational` territory
-* `alignedSizeCorrect` then chains them
+All four are proved, with no `believe_me`. They are stated for `divN` and
+`modN`, defined in the same module, because Idris2 0.8.0 exports the Prelude
+`div` and `mod` on Nat opaquely and nothing outside `Data.Nat` can evaluate
+them. `divModIdentity` rests on `DivisionTheorem`, and the other three on
+`DivisionTheoremUniqueness`, both from `Data.Nat.Division` in idris2-contrib.
 
 Cross-estate: civic-connect's `src/Abi/Layout.idr` defers the same
 family (`alignUpDivides`, `mkFieldsAligned`, `offsetInBoundsPrf`).
